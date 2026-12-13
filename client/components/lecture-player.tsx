@@ -129,17 +129,19 @@ export function LecturePlayer({
   isActive: isActiveProp = true,
   onWatchProgress,
 }: LecturePlayerProps) {
-  // The student is only "on the video" while its tab is shown and the browser tab is visible.
-  // Leaving either pauses the lecture and turns the camera off; coming back restarts it.
+  // The student is only "on the video" while its section is open, the browser tab is visible and
+  // the player is scrolled into view. Leaving any of these pauses the lecture and turns the camera
+  // off; coming back restarts the camera, and the lecture waits for the student to press play.
   const [pageVisible, setPageVisible] = useState(
     () => typeof document === "undefined" || document.visibilityState !== "hidden",
   );
+  const [inView, setInView] = useState(true);
   useEffect(() => {
     const onVisibilityChange = () => setPageVisible(document.visibilityState !== "hidden");
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => document.removeEventListener("visibilitychange", onVisibilityChange);
   }, []);
-  const isActive = isActiveProp && pageVisible;
+  const isActive = isActiveProp && pageVisible && inView;
   const reactId = useId().replace(/:/g, "");
   const youtubeId = getYouTubeId(videoUrl);
   const isYouTube = Boolean(youtubeId);
@@ -224,6 +226,20 @@ export function LecturePlayer({
     if (!quizOpen) return;
     containerRef.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
   }, [quizOpen]);
+
+  // Scrolling the player mostly off screen counts as leaving the video.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry) setInView(entry.isIntersecting && entry.intersectionRatio >= 0.5);
+      },
+      { threshold: [0, 0.5] },
+    );
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
 
   const pausePlayback = useCallback(() => {
     if (isYouTube && playerRef.current?.pauseVideo) {

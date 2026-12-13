@@ -192,6 +192,9 @@ function SmartRecommendationCard({
   }
 
   const isRewatch = recommendation.recommendation === "REWATCH";
+  const moreSuggestions = (recommendation.alternativeLectures ?? []).filter(
+    (lecture) => lecture.id !== target.id,
+  );
 
   return (
     <PremiumCard
@@ -240,6 +243,47 @@ function SmartRecommendationCard({
           </Button>
         </div>
       </div>
+
+      {moreSuggestions.length > 0 && (
+        <div className="mt-5">
+          <p className="mb-3 text-xs font-bold uppercase tracking-widest text-slate-500">
+            More suggestions for you
+          </p>
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {moreSuggestions.map((lecture) => {
+              const thumbnail = resolveThumbnail(lecture);
+              return (
+                <li key={lecture.id}>
+                  <button
+                    type="button"
+                    onClick={() => onOpenLecture(lecture)}
+                    className="flex w-full items-center gap-3 rounded-2xl border border-accent-purple/10 bg-accent-purple/[0.04] p-3 text-left transition-colors hover:bg-accent-purple/[0.1]"
+                  >
+                    <div className="relative h-12 w-20 shrink-0 overflow-hidden rounded-lg bg-ink-900">
+                      {thumbnail ? (
+                        <img src={thumbnail} className="h-full w-full object-cover opacity-80" alt="" />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-accent-purple/15 to-accent-cyan/10">
+                          <PlayCircle size={18} className="text-slate-700" />
+                        </div>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-white">{lecture.title}</p>
+                      {lecture.durationMinutes != null && (
+                        <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">
+                          <Clock size={11} /> {lecture.durationMinutes} min
+                        </p>
+                      )}
+                    </div>
+                    <ArrowRight size={14} className="shrink-0 text-slate-500" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
     </PremiumCard>
   );
 }

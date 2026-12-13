@@ -15,6 +15,8 @@ import {
 
 const ACTIVITY_TYPE = "resource";
 const MAX_ALTERNATIVES = 5;
+// Enough lectures from other courses to still find unwatched ones for a student who has seen many.
+const OTHER_COURSE_CANDIDATES = 30;
 const DEFAULT_ML_SERVICE_URL = "http://127.0.0.1:8005";
 const DEFAULT_ML_TIMEOUT_MS = 5000;
 const MS_PER_DAY = 86_400_000;
@@ -372,18 +374,10 @@ export class RecommendationsService {
       studentId,
       resourceId,
     );
-    if (struggleReason) {
-      return {
-        ...base,
-        recommendation: "REWATCH",
-        rewatchProbability: prediction.rewatch_probability,
-        recommendedResource: resourceId,
-        recommendedLecture: await this.findLectureSummary(resourceId),
-        rewatchReason: struggleReason,
-      };
-    }
+    // When struggling, the rewatch stays the top pick; the candidates below
+    // are still gathered so the student also sees what comes next.
 
-    if (prediction.recommendation === "REWATCH") {
+    if (!struggleReason && prediction.recommendation === "REWATCH") {
       prediction = {
         ...prediction,
         recommendation: "NEXT_VIDEO",
@@ -465,10 +459,18 @@ export class RecommendationsService {
           id: { not: resourceId },
         },
         orderBy: { lectureOrder: "asc" },
-        take: MAX_ALTERNATIVES,
+        take: OTHER_COURSE_CANDIDATES,
         select: { id: true },
       });
-      levels.push({ ids: otherCourses.map((l) => l.id), excludeWatched: false });
+      // Lectures the student has not watched yet come first.
+      const otherCourseIds = otherCourses.map((l) => l.id);
+      levels.push({
+        ids: [
+          ...otherCourseIds.filter((id) => !watched.has(id)),
+          ...otherCourseIds.filter((id) => watched.has(id)),
+        ],
+        excludeWatched: false,
+      });
     }
 
     // Last resort: the most popular lectures overall. This may include
@@ -486,18 +488,22 @@ export class RecommendationsService {
       excludeWatched: false,
     });
 
+    // The top pick comes from the most relevant level that has one; later
+    // levels top the list up so the student always sees several suggestions.
     let validAlternativeIds: string[] = [];
     for (const level of levels) {
-      const valid = [...new Set(level.ids)].filter(
-        (id) =>
+      for (const id of level.ids) {
+        if (validAlternativeIds.length >= MAX_ALTERNATIVES) break;
+        if (
           id !== resourceId &&
           existingIds.has(id) &&
-          (!level.excludeWatched || !watched.has(id)),
-      );
-      if (valid.length > 0) {
-        validAlternativeIds = valid.slice(0, MAX_ALTERNATIVES);
-        break;
+          (!level.excludeWatched || !watched.has(id)) &&
+          !validAlternativeIds.includes(id)
+        ) {
+          validAlternativeIds.push(id);
+        }
       }
+      if (validAlternativeIds.length >= MAX_ALTERNATIVES) break;
     }
 
     // A "next up" must never bounce straight into a rewatch of its own
@@ -506,6 +512,27 @@ export class RecommendationsService {
     // struggle lecture, recommend rewatching the best candidate directly —
     // the label then matches the action ("rewatch X") instead of a
     // "play next" that immediately turns into a rewatch.
+    if (struggleReason) {
+      // Lectures the student is ready for come first; other lectures that
+      // also need a rewatch still make useful suggestions after them.
+      const ready: string[] = [];
+      const needsRewatch: string[] = [];
+      for (const id of validAlternativeIds) {
+        (await this.isStrugglingOnLecture(studentId, id) ? needsRewatch : ready).push(id);
+      }
+      const nextSteps = [...ready, ...needsRewatch];
+      return {
+        ...base,
+        recommendation: "REWATCH",
+        rewatchProbability: prediction.rewatch_probability,
+        recommendedResource: resourceId,
+        recommendedLecture: await this.findLectureSummary(resourceId),
+        rewatchReason: struggleReason,
+        alternatives: nextSteps,
+        alternativeLectures: await this.findLectureSummaries(nextSteps),
+      };
+    }
+
     if (validAlternativeIds.length > 0) {
       const struggling = new Set<string>();
       for (const id of validAlternativeIds) {
@@ -516,6 +543,7 @@ export class RecommendationsService {
       const ready = validAlternativeIds.filter((id) => !struggling.has(id));
       if (ready.length === 0) {
         const top = validAlternativeIds[0];
+        const others = validAlternativeIds.slice(1);
         return {
           ...base,
           recommendation: "REWATCH",
@@ -523,6 +551,8 @@ export class RecommendationsService {
           recommendedResource: top,
           recommendedLecture: await this.findLectureSummary(top),
           rewatchReason: await this.struggleReasonForLecture(studentId, top),
+          alternatives: others,
+          alternativeLectures: await this.findLectureSummaries(others),
         };
       }
       validAlternativeIds = ready;
@@ -537,36 +567,38 @@ export class RecommendationsService {
       };
     }
 
-    const lectures =
-      validAlternativeIds.length > 0
-        ? await this.prisma.lecture.findMany({
-            where: { id: { in: validAlternativeIds } },
-            select: {
-              id: true,
-              title: true,
-              videoUrl: true,
-              durationMinutes: true,
-              transcript: true,
-            },
-          })
-        : [];
-    const byId = new Map(lectures.map((l) => [l.id, this.toLectureSummary(l)]));
+    const alternativeLectures = await this.findLectureSummaries(validAlternativeIds);
     const recommendedResource = validAlternativeIds[0] ?? null;
-    const alternativeLectures = validAlternativeIds
-      .map((id) => byId.get(id) ?? null)
-      .filter((lecture): lecture is LectureSummary => lecture !== null);
 
     return {
       ...base,
       recommendation: prediction.recommendation,
       rewatchProbability: prediction.rewatch_probability,
       recommendedResource,
-      recommendedLecture: recommendedResource
-        ? byId.get(recommendedResource) ?? null
-        : null,
+      recommendedLecture:
+        alternativeLectures.find((lecture) => lecture.id === recommendedResource) ?? null,
       alternatives: validAlternativeIds,
       alternativeLectures,
     };
+  }
+
+  /** Summaries for the given lectures, in the given order. */
+  private async findLectureSummaries(ids: string[]): Promise<LectureSummary[]> {
+    if (ids.length === 0) return [];
+    const lectures = await this.prisma.lecture.findMany({
+      where: { id: { in: ids } },
+      select: {
+        id: true,
+        title: true,
+        videoUrl: true,
+        durationMinutes: true,
+        transcript: true,
+      },
+    });
+    const byId = new Map(lectures.map((l) => [l.id, this.toLectureSummary(l)]));
+    return ids
+      .map((id) => byId.get(id) ?? null)
+      .filter((lecture): lecture is LectureSummary => lecture !== null);
   }
 
   private async findLectureSummary(id: string): Promise<LectureSummary | null> {

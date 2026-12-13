@@ -392,4 +392,48 @@ describe("LecturePlayer gaze monitoring", () => {
     expect(gazeProps.active).toBe(true);
     spy.mockRestore();
   });
+
+  it("turns the camera off and pauses when the student moves to another section", () => {
+    const { video, rerender } = setup();
+    expect(gazeProps.active).toBe(true);
+    rerender(
+      <LecturePlayer
+        title="Lecture"
+        videoUrl="https://example.com/video.mp4"
+        apiBaseUrl="http://localhost:4010"
+        quizzes={[quiz]}
+        answeredQuizIds={new Set()}
+        onQuizAnswered={vi.fn()}
+        onSubmitAnswer={vi.fn()}
+        isActive={false}
+      />,
+    );
+    expect(gazeProps.active).toBe(false);
+    expect(video.pause).toHaveBeenCalled();
+  });
+
+  it("turns the camera off and pauses when the player is scrolled out of view", () => {
+    let report: ((entries: Partial<IntersectionObserverEntry>[]) => void) | null = null;
+    const original = globalThis.IntersectionObserver;
+    globalThis.IntersectionObserver = class {
+      constructor(callback: (entries: Partial<IntersectionObserverEntry>[]) => void) {
+        report = callback;
+      }
+      observe() {}
+      disconnect() {}
+    } as unknown as typeof IntersectionObserver;
+    try {
+      const { video } = setup();
+      expect(gazeProps.active).toBe(true);
+
+      act(() => report?.([{ isIntersecting: true, intersectionRatio: 0.2 }]));
+      expect(gazeProps.active).toBe(false);
+      expect(video.pause).toHaveBeenCalled();
+
+      act(() => report?.([{ isIntersecting: true, intersectionRatio: 1 }]));
+      expect(gazeProps.active).toBe(true);
+    } finally {
+      globalThis.IntersectionObserver = original;
+    }
+  });
 });

@@ -491,6 +491,98 @@ describe("RecommendationsService", () => {
       expect(result.alternatives).toEqual(["lec-6"]);
     });
 
+    it("tops the suggestions up from other courses, unwatched lectures first", async () => {
+      prisma.studentInteraction.findMany.mockResolvedValue([
+        { lectureId: "lec-1" },
+        { lectureId: "lec-7" },
+      ]);
+      prisma.studentInteraction.aggregate
+        .mockResolvedValueOnce({ _sum: { clickCount: 1 } })
+        .mockResolvedValueOnce({ _max: { createdAt: new Date("2026-08-13T00:00:00Z") } });
+      prisma.resourceTransition.aggregate.mockResolvedValue({
+        _max: { updatedAt: new Date("2026-08-14T00:00:00Z") },
+      });
+      prisma.resourceTransition.findMany.mockResolvedValue([]);
+      prisma.lecture.findUnique.mockResolvedValue({
+        id: "lec-1",
+        courseId: "course-1",
+        lectureOrder: 1,
+        createdAt: new Date("2026-01-05T00:00:00Z"),
+        title: "Lecture 1",
+        videoUrl: "/uploads/1.mp4",
+        durationMinutes: 15,
+      });
+      const ids = ["lec-1", "lec-6", "lec-7", "lec-8", "lec-9"];
+      prisma.lecture.findMany
+        .mockResolvedValueOnce(ids.map((id) => ({ id })))
+        .mockResolvedValueOnce([{ id: "lec-6" }])
+        .mockResolvedValueOnce([{ id: "lec-6" }])
+        .mockResolvedValueOnce([{ id: "lec-7" }, { id: "lec-8" }, { id: "lec-9" }])
+        .mockResolvedValueOnce(
+          ["lec-6", "lec-8", "lec-9", "lec-7"].map((id) => ({
+            id,
+            title: `Lecture ${id.slice(4)}`,
+            videoUrl: `/uploads/${id}.mp4`,
+            durationMinutes: 9,
+          })),
+        );
+
+      mockMlService({ recommendation: "NEXT_VIDEO", rewatch_probability: 0.3 });
+      const result = await service.getRecommendationForUser("user-1", "lec-1");
+
+      expect(result.recommendedResource).toBe("lec-6");
+      expect(result.alternatives).toEqual(["lec-6", "lec-8", "lec-9", "lec-7"]);
+      expect(result.alternativeLectures.map((lecture) => lecture.id)).toEqual([
+        "lec-6",
+        "lec-8",
+        "lec-9",
+        "lec-7",
+      ]);
+    });
+
+    it("still offers other lectures when the student must rewatch every one of them", async () => {
+      prisma.studentInteraction.findMany.mockResolvedValue([
+        { lectureId: "lec-1" },
+        { lectureId: "lec-6" },
+        { lectureId: "lec-7" },
+      ]);
+      // Failed quizzes everywhere: the current lecture and every candidate need a rewatch.
+      prisma.quizAttempt.findMany.mockResolvedValue([{ score: 0 }]);
+      prisma.studentInteraction.aggregate
+        .mockResolvedValueOnce({ _sum: { clickCount: 1 } })
+        .mockResolvedValueOnce({ _max: { createdAt: new Date("2026-08-13T00:00:00Z") } });
+      prisma.resourceTransition.aggregate.mockResolvedValue({
+        _max: { updatedAt: new Date("2026-08-14T00:00:00Z") },
+      });
+      prisma.resourceTransition.findMany.mockResolvedValue([]);
+      prisma.lecture.findUnique.mockResolvedValue({
+        id: "lec-1",
+        courseId: "course-1",
+        lectureOrder: 1,
+        createdAt: new Date("2026-01-05T00:00:00Z"),
+        title: "Lecture 1",
+        videoUrl: "/uploads/1.mp4",
+        durationMinutes: 15,
+      });
+      prisma.lecture.findMany
+        .mockResolvedValueOnce([{ id: "lec-1" }, { id: "lec-6" }, { id: "lec-7" }])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: "lec-6" }])
+        .mockResolvedValueOnce([{ id: "lec-7" }])
+        .mockResolvedValueOnce([
+          { id: "lec-7", title: "Lecture 7", videoUrl: "/uploads/7.mp4", durationMinutes: 11 },
+          { id: "lec-6", title: "Lecture 6", videoUrl: "/uploads/6.mp4", durationMinutes: 9 },
+        ]);
+
+      mockMlService({ recommendation: "REWATCH", rewatch_probability: 0.8 });
+      const result = await service.getRecommendationForUser("user-1", "lec-1");
+
+      expect(result.recommendation).toBe("REWATCH");
+      expect(result.recommendedResource).toBe("lec-1");
+      expect(result.alternatives).toEqual(["lec-6", "lec-7"]);
+      expect(result.alternativeLectures.map((lecture) => lecture.id)).toEqual(["lec-6", "lec-7"]);
+    });
+
     it("skips struggle lectures when picking the next video", async () => {
       prisma.studentInteraction.findMany.mockResolvedValue([
         { lectureId: "lec-1" },
