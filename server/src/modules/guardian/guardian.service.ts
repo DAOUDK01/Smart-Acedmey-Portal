@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from "@nestjs/common";
 import { createHash, randomInt, randomUUID } from "crypto";
 import { hashPassword } from "../auth/password";
 import { PrismaService } from "../../prisma.service";
+import { refreshStudentProgress } from "../content/student-progress";
 import { EmailService, escapeHtml, frontendBaseUrl } from "../auth/email.service";
 
 @Injectable()
@@ -41,6 +42,10 @@ export class GuardianService {
       (value): value is string => Boolean(value),
     );
 
+    // Recompute from the child's real activity so the guardian sees current numbers.
+    await refreshStudentProgress(this.prisma, link.studentEmail).catch((error) =>
+      console.warn("Could not refresh student progress", error),
+    );
     const progress = await this.prisma.studentProgress.findFirst({
       where: { studentId: { in: studentIds } },
     });

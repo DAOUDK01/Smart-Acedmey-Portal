@@ -92,7 +92,7 @@ export function TeacherDashboard({
     <div className="space-y-6">
       <div className="motion-stagger grid gap-4 md:grid-cols-2 lg:grid-cols-5">
         <PremiumCard title={stats.totalStudents.toString()} description="Total Students" />
-        <PremiumCard title={stats.activeStudents.toString()} description="Active Students" />
+        <PremiumCard title={stats.activeStudents.toString()} description="Active This Week" />
         <PremiumCard title={stats.totalCourses.toString()} description="Total Courses" />
         <PremiumCard title={stats.totalLectures.toString()} description="Total Lectures" />
         <PremiumCard title={`${stats.avgQuizScore}%`} description="Avg Quiz Score" />

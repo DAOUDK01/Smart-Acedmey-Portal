@@ -202,7 +202,7 @@ export function Sidebar({ role, activeItemId, onItemClick: onItemSelect, userNam
       )}
     >
       {/* Logo Section */}
-      <div className="flex h-20 items-center justify-between px-2">
+      <div className="flex h-20 shrink-0 items-center justify-between px-2">
         <AnimatePresence initial={false}>
           {!isCollapsed && (
             <motion.div
@@ -240,7 +240,7 @@ export function Sidebar({ role, activeItemId, onItemClick: onItemSelect, userNam
       </div>
 
       {/* Navigation Items */}
-      <nav className="mt-8 flex-1 space-y-1.5">
+      <nav className="sidebar-scroll -mr-2 mt-8 min-h-0 flex-1 space-y-1.5 overflow-y-auto overflow-x-hidden pr-2">
         {items.map((item) => {
           const hasChildren = Boolean(item.children?.length);
           const isActive = isItemActive(item);
@@ -341,7 +341,7 @@ export function Sidebar({ role, activeItemId, onItemClick: onItemSelect, userNam
       </nav>
 
       {/* Footer / User Profile */}
-      <div className="mb-6 mt-auto space-y-2 border-t border-accent-purple/15 pt-6">
+      <div className="mb-6 mt-auto shrink-0 space-y-2 border-t border-accent-purple/15 pt-6">
         <div className={cn(
           "flex items-center gap-3 px-2",
           isCollapsed ? "justify-center" : "justify-start"

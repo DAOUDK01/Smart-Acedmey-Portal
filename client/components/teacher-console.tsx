@@ -1861,7 +1861,12 @@ export function TeacherConsole() {
               stats={{
               totalStudents: users.filter((user) => user.role === "STUDENT")
                 .length,
-              activeStudents: studentProgress.length,
+              // Students who watched a lecture or answered a quiz in the last 7 days.
+              activeStudents: studentProgress.filter(
+                (item) =>
+                  item.lastActivityAt &&
+                  Date.now() - new Date(item.lastActivityAt).getTime() <= 7 * 24 * 60 * 60 * 1000,
+              ).length,
               totalCourses: courses.length,
               totalLectures: lectures.length,
               avgQuizScore: teacherChartStats.avgQuizScore || Math.round(
@@ -1953,7 +1958,7 @@ export function TeacherConsole() {
                   </div>
                   <div>
                     <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                      Segment Quizzes
+                      Quiz checkpoints
                     </label>
                     <Input
                       type="number"
@@ -2175,26 +2180,15 @@ export function TeacherConsole() {
                             ) : null}
                           </div>
                           <div>
-                            <label className="text-[10px] font-bold uppercase tracking-widest text-slate-500">
-                              Difficulty
-                            </label>
-                            <Select
-                              value={segment.difficulty}
-                              onChange={(event) => {
-                                segmentsTouchedRef.current = true;
-                                const next = [...lectureSegments];
-                                next[index] = {
-                                  ...segment,
-                                  difficulty: event.target.value as LectureSegment["difficulty"],
-                                };
-                                setLectureSegments(next);
-                              }}
-                              className="mt-2 px-3 py-2"
-                            >
-                              <option value="easy">Easy</option>
-                              <option value="medium">Medium</option>
-                              <option value="hard">Hard</option>
-                            </Select>
+                            <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500">
+                              Questions
+                            </span>
+                            <div className="mt-2 flex flex-wrap gap-1" title="Generated automatically. Each student sees only the level that matches their average score.">
+                              <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-600">Easy</span>
+                              <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-600">Medium</span>
+                              <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-600">Hard</span>
+                            </div>
+                            <p className="mt-1 text-[11px] text-slate-500">Assigned automatically</p>
                           </div>
                           <div>
                             <label className="text-[10px] font-bold uppercase tracking-widest text-slate-500">

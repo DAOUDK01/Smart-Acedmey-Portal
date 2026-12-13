@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { LecturePlayer, type LectureQuiz } from "../lecture-player";
 
 let gazeProps: {
+  active?: boolean;
   onPauseRequest?: () => void;
   onResumeRequest?: () => void;
   onUnavailable?: () => void;
@@ -343,5 +344,52 @@ describe("LecturePlayer gaze monitoring", () => {
     fireEvent.play(video);
     expect(video.pause).not.toHaveBeenCalled();
     expect(screen.queryByText(/face the screen/i)).toBeNull();
+  });
+
+  it("shows a quiz that loads after the student has already passed its checkpoint", () => {
+    const { playUntil, rerender } = setup({ quizzes: [] });
+    playUntil(12);
+    expect(screen.queryByRole("dialog", { name: "Lecture quiz" })).toBeNull();
+
+    rerender(
+      <LecturePlayer
+        title="Lecture"
+        videoUrl="https://example.com/video.mp4"
+        apiBaseUrl="http://localhost:4010"
+        quizzes={[quiz]}
+        answeredQuizIds={new Set()}
+        onQuizAnswered={vi.fn()}
+        onSubmitAnswer={vi.fn()}
+      />,
+    );
+    playUntil(13);
+    expect(screen.getByRole("dialog", { name: "Lecture quiz" })).toBeInTheDocument();
+  });
+
+  it("shows the last checkpoint quiz even when its time is rounded past the video's end", () => {
+    const { video, playUntil } = setup({ quizzes: [{ ...quiz, timestamp: 20 }] });
+    Object.defineProperty(video, "duration", { configurable: true, get: () => 19.6 });
+    playUntil(19);
+    expect(screen.getByRole("dialog", { name: "Lecture quiz" })).toBeInTheDocument();
+  });
+
+  it("turns the camera off and pauses when the browser tab is hidden, and back on when shown", () => {
+    const { video } = setup();
+    expect(gazeProps.active).toBe(true);
+
+    let visibility: DocumentVisibilityState = "hidden";
+    const spy = vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(gazeProps.active).toBe(false);
+    expect(video.pause).toHaveBeenCalled();
+
+    visibility = "visible";
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(gazeProps.active).toBe(true);
+    spy.mockRestore();
   });
 });

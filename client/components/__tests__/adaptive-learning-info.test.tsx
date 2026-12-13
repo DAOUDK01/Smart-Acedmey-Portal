@@ -7,8 +7,8 @@ describe("AdaptiveLearningInfo", () => {
   it("tells the teacher they choose the difficulty and the system chooses per student", () => {
     render(<AdaptiveLearningInfo />);
     expect(screen.getByText("Adaptive Learning")).toBeInTheDocument();
-    expect(screen.getByText(/You choose the quiz difficulty\./)).toBeInTheDocument();
-    expect(screen.getByText(/remains the base difficulty/)).toBeInTheDocument();
+    expect(screen.getByText(/Just set when each quiz appears\./)).toBeInTheDocument();
+    expect(screen.getByText(/only sees the one that matches their average quiz score/)).toBeInTheDocument();
     expect(screen.getByText("0–50% → Easy")).toBeInTheDocument();
     expect(screen.getByText("51–75% → Medium")).toBeInTheDocument();
     expect(screen.getByText("76–100% → Hard")).toBeInTheDocument();

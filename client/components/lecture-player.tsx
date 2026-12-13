@@ -126,9 +126,20 @@ export function LecturePlayer({
   adaptiveLevel = null,
   onQuizAnswered,
   onSubmitAnswer,
-  isActive = true,
+  isActive: isActiveProp = true,
   onWatchProgress,
 }: LecturePlayerProps) {
+  // The student is only "on the video" while its tab is shown and the browser tab is visible.
+  // Leaving either pauses the lecture and turns the camera off; coming back restarts it.
+  const [pageVisible, setPageVisible] = useState(
+    () => typeof document === "undefined" || document.visibilityState !== "hidden",
+  );
+  useEffect(() => {
+    const onVisibilityChange = () => setPageVisible(document.visibilityState !== "hidden");
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, []);
+  const isActive = isActiveProp && pageVisible;
   const reactId = useId().replace(/:/g, "");
   const youtubeId = getYouTubeId(videoUrl);
   const isYouTube = Boolean(youtubeId);
@@ -143,7 +154,6 @@ export function LecturePlayer({
   const maxWatchedRef = useRef(0);
   const lastTickWallRef = useRef<number | null>(null);
   const playbackRateRef = useRef(1);
-  const lastCheckTimeRef = useRef(-1);
   const quizzesRef = useRef(quizzes);
   const answeredRef = useRef(answeredQuizIds);
   const currentQuizRef = useRef<LectureQuiz | null>(null);
@@ -326,13 +336,21 @@ export function LecturePlayer({
   );
 
   const checkQuizTriggers = useCallback(
-    (currentTime: number) => {
+    (currentTime: number, totalDuration = 0) => {
+      // Checkpoint times are rounded to whole seconds, so the last one can sit at or just past the
+      // video's real end and never be reached. Fire those just before the end instead.
+      const triggerTime = (quiz: LectureQuiz) =>
+        totalDuration > 0
+          ? Math.min(quiz.timestamp ?? 0, Math.max(0, totalDuration - 1))
+          : quiz.timestamp ?? 0;
+
+      // Every unanswered checkpoint the student has reached is due, not only those crossed since the
+      // last tick: quizzes can arrive after playback has started, and a stalled tab can jump past one.
       const pending = quizzesRef.current
         .filter(
           (quiz) =>
             quiz.timestamp !== undefined &&
-            quiz.timestamp <= currentTime &&
-            quiz.timestamp > lastCheckTimeRef.current &&
+            triggerTime(quiz) <= currentTime &&
             !answeredRef.current.has(quiz.id),
         )
         .sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
@@ -356,25 +374,18 @@ export function LecturePlayer({
         setSessionIndex(0);
         setCurrentQuiz(group[0] ?? null);
       }
-      lastCheckTimeRef.current = currentTime;
     },
     [pausePlayback],
   );
 
   const tickPlayback = useCallback(() => {
     const currentTime = enforceProgressLock(getCurrentTime());
-    checkQuizTriggers(currentTime);
-
-    // Safety net: if anything managed to start playback during a quiz or while the student is not
-    // facing the screen, stop it again.
-    if ((sessionActiveRef.current || gazeAwayRef.current) && isMediaPlaying()) {
-      pausePlayback();
-    }
 
     let total = 0;
     if (isYouTube && playerRef.current?.getDuration) {
-      total = playerRef.current.getDuration();
-      if (total && Number.isFinite(total)) {
+      const reported = playerRef.current.getDuration();
+      if (reported && Number.isFinite(reported)) {
+        total = reported;
         setDuration(total);
       }
       const state = playerRef.current.getPlayerState?.();
@@ -382,6 +393,14 @@ export function LecturePlayer({
     } else if (videoRef.current?.duration && Number.isFinite(videoRef.current.duration)) {
       total = videoRef.current.duration;
       setDuration(total);
+    }
+
+    checkQuizTriggers(currentTime, total);
+
+    // Safety net: if anything managed to start playback during a quiz or while the student is not
+    // facing the screen, stop it again.
+    if ((sessionActiveRef.current || gazeAwayRef.current) && isMediaPlaying()) {
+      pausePlayback();
     }
 
     if (total > 0 && maxWatchedRef.current > 0) {
@@ -410,7 +429,6 @@ export function LecturePlayer({
     maxWatchedRef.current = 0;
     pendingAutoStartRef.current = true;
     lastTickWallRef.current = null;
-    lastCheckTimeRef.current = -1;
     sessionActiveRef.current = false;
     setCurrentQuiz(null);
     setSessionQuizzes([]);
@@ -659,7 +677,6 @@ export function LecturePlayer({
     setSessionQuizzes([]);
     setSessionIndex(0);
     sessionActiveRef.current = false;
-    lastCheckTimeRef.current = -1;
     resumePlayback();
   };
 
@@ -683,7 +700,6 @@ export function LecturePlayer({
         videoRef.current.currentTime = target;
       }
 
-      lastCheckTimeRef.current = Math.min(lastCheckTimeRef.current, target);
       setDisplayTime(target);
     },
     [getCurrentTime, isYouTube],

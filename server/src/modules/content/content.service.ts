@@ -6,6 +6,7 @@ import { existsSync, rmSync } from "fs";
 import { PrismaService } from "../../prisma.service";
 import { HlsProcessingService } from "./hls-processing.service";
 import { TranscriptionService } from "./transcription.service";
+import { liveStreak, refreshStudentProgress } from "./student-progress";
 import {
   buildFallbackTranscript,
   buildStructuredTranscript,
@@ -510,6 +511,10 @@ Return ONLY the transcript text without headings or markdown.`;
       if (!self) return [];
 
       if (user.role === "STUDENT") {
+        // Recompute on read so the student's dashboard is always current (also fixes older records).
+        await refreshStudentProgress(this.prisma, self.email).catch((error) =>
+          console.warn("Could not refresh student progress", error),
+        );
         where = { studentId: { in: [self.email, self.id] } };
       } else {
         const links = await this.prisma.guardianStudentLink.findMany({
@@ -521,10 +526,23 @@ Return ONLY the transcript text without headings or markdown.`;
       }
     }
 
-    return this.prisma.studentProgress.findMany({
+    if (user?.role !== "STUDENT") {
+      // Bring older records up to date with the students' real activity before showing them.
+      const existing = await this.prisma.studentProgress.findMany({ where, select: { studentId: true } });
+      await Promise.all(
+        existing.map(({ studentId }) =>
+          refreshStudentProgress(this.prisma, studentId).catch((error) =>
+            console.warn("Could not refresh student progress", error),
+          ),
+        ),
+      );
+    }
+    const rows = await this.prisma.studentProgress.findMany({
       where,
       orderBy: { updatedAt: "desc" },
     });
+    // A streak ends once a full day passes without study, even if nothing has been recorded since.
+    return rows.map((row) => ({ ...row, streakDays: liveStreak(row.streakDays, row.lastActivityAt) }));
   }
 
   createProgress(body: CreateProgressDto) {

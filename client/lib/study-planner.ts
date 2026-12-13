@@ -176,6 +176,34 @@ export function addDays(date: string, days: number): string {
   return new Date(toUtc(date).getTime() + days * 86_400_000).toISOString().slice(0, 10);
 }
 
+// Mirrors the server's planning rules so the form only offers choices that can work.
+const DEFAULT_HORIZON_DAYS = 14;
+const MAX_HORIZON_DAYS = 42;
+const FOCUS_BLOCK_MINUTES = 50;
+const BREAK_MINUTES = 10;
+
+/** First and last day a new plan covers: up to the day before the exam, or two weeks without one. */
+export function planWindow(today: string, examDate: string | null) {
+  const cap = addDays(today, MAX_HORIZON_DAYS - 1);
+  let end = addDays(today, DEFAULT_HORIZON_DAYS - 1);
+  if (examDate && examDate > today) {
+    const dayBefore = addDays(examDate, -1);
+    end = dayBefore < cap ? dayBefore : cap;
+  }
+  const days: string[] = [];
+  for (let day = today; day <= end; day = addDays(day, 1)) days.push(day);
+  return { start: today, end, days, weekdays: new Set(days.map((day) => toUtc(day).getUTCDay())) };
+}
+
+/** Whether a session starting at "HH:MM" with this much study (plus breaks) finishes by midnight. */
+export function sessionFitsDay(startTime: string, dailyMinutes: number): boolean {
+  const match = /^(\d{2}):(\d{2})$/.exec(startTime);
+  if (!match) return true;
+  const start = Number(match[1]) * 60 + Number(match[2]);
+  const breaks = Math.max(0, Math.ceil(dailyMinutes / FOCUS_BLOCK_MINUTES) - 1);
+  return start + dailyMinutes + breaks * BREAK_MINUTES <= 24 * 60;
+}
+
 /** Monday of the week containing the date. */
 export function startOfWeek(date: string): string {
   const weekday = toUtc(date).getUTCDay();

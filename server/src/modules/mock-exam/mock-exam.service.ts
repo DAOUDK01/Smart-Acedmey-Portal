@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { PrismaService } from "../../prisma.service";
+import { refreshStudentProgress } from "../content/student-progress";
 import { QuizStatus, MockExamStatus } from "@prisma/client";
 import { AuthenticatedUser, studentKeyFor } from "../auth/identity";
 import {
@@ -303,7 +304,7 @@ export class MockExamService {
       (entry) => body.answers[entry.questionId] === entry.question.correctAnswer,
     ).length;
     const passed = totalQuestions > 0 && score / totalQuestions >= 0.6;
-    return this.prisma.mockExamAttempt.create({
+    const attempt = await this.prisma.mockExamAttempt.create({
       data: {
         examId: id,
         studentId,
@@ -312,5 +313,10 @@ export class MockExamService {
         passed,
       },
     });
+    // A mock exam is study activity too, so it keeps the streak going.
+    await refreshStudentProgress(this.prisma, studentId).catch((error) =>
+      console.warn("Could not refresh student progress", error),
+    );
+    return attempt;
   }
 }

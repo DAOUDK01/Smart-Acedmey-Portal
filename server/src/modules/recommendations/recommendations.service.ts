@@ -5,6 +5,7 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { PrismaService } from "../../prisma.service";
+import { refreshStudentProgress } from "../content/student-progress";
 import {
   LectureSummary,
   MlPrediction,
@@ -60,6 +61,10 @@ export class RecommendationsService {
             : null,
       },
     });
+    // Watching counts toward completed lectures, overall progress and the study streak.
+    await refreshStudentProgress(this.prisma, studentId).catch((error) =>
+      console.warn("Could not refresh student progress", error),
+    );
   }
 
   async getRecommendationForUser(

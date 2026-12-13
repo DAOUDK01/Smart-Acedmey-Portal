@@ -7,7 +7,7 @@ import {
   formatLevel,
 } from "@/lib/adaptive-level";
 
-/** Teacher-facing explanation shown next to the quiz difficulty selector. */
+/** Teacher-facing explanation shown above the checkpoint planner. */
 export function AdaptiveLearningInfo({ className }: { className?: string }) {
   return (
     <div
@@ -26,11 +26,11 @@ export function AdaptiveLearningInfo({ className }: { className?: string }) {
         </span>
       </div>
       <p className="mt-2 text-sm text-slate-600">
-        You choose the quiz difficulty. Adaptive Learning automatically determines which difficulty is
-        most suitable for each student based on their previous performance.
+        Just set when each quiz appears. An easy, a medium and a hard question are generated for every
+        checkpoint, and each student only sees the one that matches their average quiz score.
       </p>
       <p className="mt-1 text-xs text-slate-500">
-        The difficulty you select remains the base difficulty of each question and is never changed.
+        A student&apos;s level updates as they answer more quizzes in the course.
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500">
         <span className="font-semibold">Student performance:</span>

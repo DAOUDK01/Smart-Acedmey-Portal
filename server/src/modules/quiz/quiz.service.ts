@@ -5,6 +5,7 @@ import { AI_QUIZ_PROMPT } from "./ai-quiz.prompt";
 import { CreateQuizQuestionDto, UpdateQuizQuestionDto, CreateQuizAttemptDto } from "./quiz.dto";
 import { QuizStatus } from "@prisma/client";
 import { AuthenticatedUser, studentKeyFor } from "../auth/identity";
+import { refreshStudentProgress } from "../content/student-progress";
 import { serializeQuiz, serializeQuizzes } from "./quiz.serializer";
 import { generateFallbackQuestionsForSegment } from "./quiz.fallback";
 import {
@@ -23,6 +24,7 @@ import {
 
 const MAX_GENERATED_QUESTIONS = 36;
 const MAX_QUESTIONS_PER_SEGMENT = 6;
+const ADAPTIVE_LEVEL_COUNT = 3; // easy, medium, hard
 const MAX_TRANSCRIPT_CHARS = 60_000;
 const MAX_SEGMENTS = 12;
 // Segments are generated in small parallel batches so providers are not hit with a burst of requests.
@@ -363,8 +365,10 @@ export class QuizService {
     // Each segment gets its own share of questions, generated from that segment's text only.
     const base = Math.floor(questionCount / resolvedSegments.length);
     const remainder = questionCount % resolvedSegments.length;
+    // Every checkpoint gets at least one easy, one medium and one hard question, so adaptive
+    // learning always has a quiz at each student's level.
     const countFor = (index: number) =>
-      Math.min(MAX_QUESTIONS_PER_SEGMENT, Math.max(1, base + (index < remainder ? 1 : 0)));
+      Math.min(MAX_QUESTIONS_PER_SEGMENT, Math.max(ADAPTIVE_LEVEL_COUNT, base + (index < remainder ? 1 : 0)));
     const useProviders = Boolean(
       isConfiguredApiKey(process.env.QUIZ_API_KEY) || resolveQuizAiProvider() !== null || resolveOllamaUrl(),
     );
@@ -602,53 +606,10 @@ export class QuizService {
 
   async createQuizAttempt(body: CreateQuizAttemptDto) {
     const attempt = await this.prisma.quizAttempt.create({ data: body as any });
-
-    const [attempts, approvedCount] = await Promise.all([
-      this.prisma.quizAttempt.findMany({
-        where: { studentId: body.studentId },
-        select: { quizId: true, score: true, passed: true },
-      }),
-      this.prisma.quizQuestion.count({ where: { status: QuizStatus.APPROVED } }),
-    ]);
-
-    const avgScore = Math.round(
-      attempts.reduce((sum, item) => sum + item.score, 0) /
-        Math.max(attempts.length, 1),
+    // Keep the dashboards' progress record (average, streak, last activity) in step with this answer.
+    await refreshStudentProgress(this.prisma, body.studentId).catch((error) =>
+      console.warn("Could not refresh student progress", error),
     );
-    const failedQuizzes = attempts.filter((item) => !item.passed).length;
-    const attemptedQuizzes = new Set(
-      attempts.map((item) => item.quizId),
-    ).size;
-    const quizProgress =
-      approvedCount > 0
-        ? Math.round((attemptedQuizzes / approvedCount) * 100)
-        : 0;
-
-    const existing = await this.prisma.studentProgress.findUnique({
-      where: { studentId: body.studentId },
-    });
-
-    const payload = {
-      avgScore,
-      failedQuizzes,
-      lastActivityAt: new Date(),
-      progressPercentage: Math.max(
-        existing?.progressPercentage ?? 0,
-        quizProgress,
-      ),
-    };
-
-    if (existing) {
-      await this.prisma.studentProgress.update({
-        where: { id: existing.id },
-        data: payload,
-      });
-    } else {
-      await this.prisma.studentProgress.create({
-        data: { studentId: body.studentId, ...payload },
-      });
-    }
-
     return attempt;
   }
 }

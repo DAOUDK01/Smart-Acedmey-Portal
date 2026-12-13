@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FocusEvent, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, X } from "lucide-react";
 import { Dialog } from "@/components/ui/dialog";
@@ -56,6 +56,15 @@ function Modal({
     </Dialog>,
     document.body,
   );
+}
+
+function openPicker(event: MouseEvent<HTMLInputElement> | FocusEvent<HTMLInputElement>) {
+  // Native date/time inputs only open their calendar from the small icon; open it on any click.
+  try {
+    event.currentTarget.showPicker?.();
+  } catch {
+    /* showPicker throws if not triggered by a user gesture; typing still works. */
+  }
 }
 
 function FieldLabel({ htmlFor, children }: { htmlFor: string; children: ReactNode }) {
@@ -174,6 +183,7 @@ export function RescheduleDialog({
   const [date, setDate] = useState(initial);
   const [time, setTime] = useState("");
   const tooLate = date > plan.endDate;
+  const planEnded = plan.today > plan.endDate;
 
   return (
     <Modal
@@ -193,6 +203,8 @@ export function RescheduleDialog({
           <FieldLabel htmlFor="reschedule-date">New date</FieldLabel>
           <Input
             id="reschedule-date"
+              onClick={openPicker}
+              className="cursor-pointer [color-scheme:light]"
             type="date"
             required
             min={plan.today}
@@ -200,11 +212,15 @@ export function RescheduleDialog({
             value={date}
             onChange={(event) => setDate(event.target.value)}
           />
-          {tooLate && <p className="mt-1 text-xs text-rose-600">Pick a date on or before the plan's end date.</p>}
+          {planEnded ? (
+            <p className="mt-1 text-xs text-rose-600">This plan ended on {plan.endDate}. Create a new plan to schedule more tasks.</p>
+          ) : (
+            tooLate && <p className="mt-1 text-xs text-rose-600">Pick a date on or before the plan&apos;s end date.</p>
+          )}
         </div>
         <div>
           <FieldLabel htmlFor="reschedule-time">Start time (optional)</FieldLabel>
-          <Input id="reschedule-time" type="time" value={time} onChange={(event) => setTime(event.target.value)} />
+          <Input id="reschedule-time" type="time" onClick={openPicker} className="cursor-pointer" value={time} onChange={(event) => setTime(event.target.value)} />
           <p className="mt-1 text-xs text-slate-500">
             Leave empty to place it after that day&apos;s other tasks. Your {plan.dailyMinutes}-minute daily limit is
             checked when you save.
@@ -214,7 +230,7 @@ export function RescheduleDialog({
           <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button type="submit" disabled={busy || !date || tooLate}>
+          <Button type="submit" disabled={busy || !date || tooLate || planEnded}>
             {busy ? "Saving…" : "Save new time"}
           </Button>
         </div>
@@ -259,6 +275,7 @@ export function AddTaskDialog({
   const [date, setDate] = useState(defaultDate < plan.today ? plan.today : defaultDate > plan.endDate ? plan.endDate : defaultDate);
   const [time, setTime] = useState("");
   const [priority, setPriority] = useState<StudyPriority>("MEDIUM");
+  const planEnded = plan.today > plan.endDate;
   const lectures = courses.find((course) => course.id === courseId)?.lectures ?? [];
 
   return (
@@ -359,6 +376,8 @@ export function AddTaskDialog({
             <FieldLabel htmlFor="task-date">Date</FieldLabel>
             <Input
               id="task-date"
+              onClick={openPicker}
+              className="cursor-pointer [color-scheme:light]"
               type="date"
               required
               min={plan.today}
@@ -366,10 +385,13 @@ export function AddTaskDialog({
               value={date}
               onChange={(event) => setDate(event.target.value)}
             />
+            {planEnded && (
+              <p className="mt-1 text-xs text-rose-600">This plan ended on {plan.endDate}. Create a new plan to add tasks.</p>
+            )}
           </div>
           <div>
             <FieldLabel htmlFor="task-time">Start time (optional)</FieldLabel>
-            <Input id="task-time" type="time" value={time} onChange={(event) => setTime(event.target.value)} />
+            <Input id="task-time" type="time" onClick={openPicker} className="cursor-pointer" value={time} onChange={(event) => setTime(event.target.value)} />
           </div>
         </div>
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -378,7 +400,7 @@ export function AddTaskDialog({
           </Button>
           <Button
             type="submit"
-            disabled={busy || !courseId || (!topic.trim() && !lectureId) || duration < 5 || date > plan.endDate}
+            disabled={busy || !courseId || (!topic.trim() && !lectureId) || duration < 5 || planEnded || date < plan.today || date > plan.endDate}
           >
             {busy ? "Adding…" : "Add task"}
           </Button>

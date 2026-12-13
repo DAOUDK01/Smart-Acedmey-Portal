@@ -9,7 +9,10 @@ import {
   TIME_PRESETS,
   WEEKDAYS,
   addDays,
+  formatDay,
   formatMinutes,
+  planWindow,
+  sessionFitsDay,
   type PlanFormValues,
   type PlannerContext,
   type StudyPlan,
@@ -102,6 +105,32 @@ export function PlanForm({
     [context.courses, values.courseIds],
   );
 
+  // Only the weekdays that actually occur between today and the plan's end can be chosen.
+  const period = useMemo(() => planWindow(context.today, values.examDate), [context.today, values.examDate]);
+  const studyDays = values.studyDays.filter((day) => period.weekdays.has(day));
+  const sessionFits = sessionFitsDay(values.startTime, values.dailyMinutes);
+  const nothingToStudy =
+    selectedCourses.length > 0 &&
+    values.topics.length === 0 &&
+    selectedCourses.every((course) => course.lectureCount === 0 && course.upcomingMockExams.length === 0);
+  const blocker =
+    values.courseIds.length === 0
+      ? "Choose at least one course."
+      : nothingToStudy
+        ? "The selected courses have no lectures yet. Add a topic you want to prepare, or choose another course."
+        : studyDays.length === 0
+          ? "Choose at least one study day."
+          : !sessionFits
+            ? "Your study session would run past midnight. Pick an earlier start time or less study time."
+            : null;
+
+  const changeExamDate = (examDate: string | null) => {
+    const next = planWindow(context.today, examDate);
+    const kept = values.studyDays.filter((day) => next.weekdays.has(day));
+    // If none of the chosen days fit the new dates, pick every day that does.
+    set({ examDate, studyDays: kept.length > 0 ? values.studyDays : [...next.weekdays] });
+  };
+
   const toggleCourse = (id: string) => {
     if (values.courseIds.includes(id)) {
       set({
@@ -127,14 +156,13 @@ export function PlanForm({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (values.courseIds.length === 0) return setError("Choose at least one course.");
-    if (values.studyDays.length === 0) return setError("Choose at least one study day.");
+    if (blocker) return setError(blocker);
     if (!Number.isInteger(values.dailyMinutes) || values.dailyMinutes < 15 || values.dailyMinutes > 480) {
       return setError("Daily study time must be between 15 and 480 minutes.");
     }
     if (values.examDate && values.examDate <= context.today) return setError("The exam date must be after today.");
     setError(null);
-    onSubmit(values);
+    onSubmit({ ...values, studyDays });
   };
 
   return (
@@ -331,10 +359,27 @@ export function PlanForm({
             <Input
               id="exam-date"
               type="date"
+              className="cursor-pointer"
+              onClick={(event) => {
+                try {
+                  event.currentTarget.showPicker?.();
+                } catch {
+                  /* typing still works */
+                }
+              }}
               min={addDays(context.today, 1)}
               value={values.examDate ?? ""}
-              onChange={(event) => set({ examDate: event.target.value || null })}
+              onChange={(event) => changeExamDate(event.target.value || null)}
             />
+            {values.examDate && (
+              <button
+                type="button"
+                onClick={() => changeExamDate(null)}
+                className="mt-1 text-xs font-semibold text-accent-purple hover:underline"
+              >
+                Clear exam date
+              </button>
+            )}
           </div>
           <div>
             <Label htmlFor="target-score">Target score (%)</Label>
@@ -372,13 +417,15 @@ export function PlanForm({
               <button
                 key={minutes}
                 type="button"
+                disabled={!sessionFitsDay(values.startTime, minutes)}
+                title={sessionFitsDay(values.startTime, minutes) ? undefined : "Too long for your start time"}
                 aria-pressed={!customMinutes && values.dailyMinutes === minutes}
                 onClick={() => {
                   setCustomMinutes(false);
                   set({ dailyMinutes: minutes });
                 }}
                 className={cn(
-                  "rounded-xl border px-3 py-2 text-xs font-bold transition-colors",
+                  "rounded-xl border px-3 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-40",
                   !customMinutes && values.dailyMinutes === minutes
                     ? "border-accent-purple bg-accent-purple text-[#fff]"
                     : "border-accent-purple/20 text-slate-600 hover:border-accent-purple/50",
@@ -423,11 +470,14 @@ export function PlanForm({
           </p>
           <div className="flex flex-wrap gap-2" role="group" aria-labelledby="study-days-label">
             {WEEKDAYS.map((day) => {
-              const active = values.studyDays.includes(day.value);
+              const available = period.weekdays.has(day.value);
+              const active = available && values.studyDays.includes(day.value);
               return (
                 <button
                   key={day.value}
                   type="button"
+                  disabled={!available}
+                  title={available ? undefined : `No ${day.long} before your plan ends`}
                   aria-pressed={active}
                   aria-label={day.long}
                   onClick={() =>
@@ -438,7 +488,7 @@ export function PlanForm({
                     })
                   }
                   className={cn(
-                    "h-10 w-12 rounded-xl border text-xs font-bold transition-colors",
+                    "h-10 w-12 rounded-xl border text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-30 disabled:line-through",
                     active ? "border-accent-cyan bg-accent-cyan text-[#fff]" : "border-accent-purple/20 text-slate-600 hover:border-accent-cyan/60",
                   )}
                 >
@@ -447,6 +497,12 @@ export function PlanForm({
               );
             })}
           </div>
+          <p className="mt-1.5 text-xs text-slate-500">
+            Your plan runs {formatDay(period.start)}
+            {period.end !== period.start && <> to {formatDay(period.end)}</>} ({period.days.length} day
+            {period.days.length === 1 ? "" : "s"}).
+            {period.weekdays.size < 7 && " Days that don't fall in this period are turned off."}
+          </p>
         </div>
 
         <div>
@@ -456,10 +512,12 @@ export function PlanForm({
               <button
                 key={preset.value}
                 type="button"
+                disabled={!sessionFitsDay(preset.value, values.dailyMinutes)}
+                title={sessionFitsDay(preset.value, values.dailyMinutes) ? undefined : "Too late for your daily study time"}
                 aria-pressed={values.startTime === preset.value}
                 onClick={() => set({ startTime: preset.value })}
                 className={cn(
-                  "rounded-xl border px-3 py-2 text-xs font-bold transition-colors",
+                  "rounded-xl border px-3 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-40",
                   values.startTime === preset.value
                     ? "border-accent-purple bg-accent-purple text-[#fff]"
                     : "border-accent-purple/20 text-slate-600 hover:border-accent-purple/50",
@@ -478,6 +536,11 @@ export function PlanForm({
             />
           </div>
           <p className="mt-1 text-xs text-slate-500">A 10-minute break is added after every 50 minutes of study.</p>
+          {!sessionFits && (
+            <p className="mt-1 text-xs text-rose-600">
+              This session would run past midnight. Choose an earlier start time or less study time per day.
+            </p>
+          )}
         </div>
       </Section>
 
@@ -491,6 +554,10 @@ export function PlanForm({
         </span>
       </div>
 
+      {blocker && blocker !== error && values.courseIds.length > 0 && (
+        <p className="rounded-xl border border-amber-300 bg-amber-50/90 px-4 py-3 text-sm text-amber-800">{blocker}</p>
+      )}
+
       {error && (
         <p role="alert" className="rounded-xl border border-rose-300 bg-rose-50/90 px-4 py-3 text-sm text-rose-800">
           {error}
@@ -503,7 +570,7 @@ export function PlanForm({
             Cancel
           </Button>
         )}
-        <Button type="submit" disabled={busy || values.courseIds.length === 0}>
+        <Button type="submit" disabled={busy || Boolean(blocker)}>
           <Sparkles size={16} />
           {busy ? "Building your plan…" : mode === "create" ? "Generate my plan" : "Regenerate plan"}
         </Button>

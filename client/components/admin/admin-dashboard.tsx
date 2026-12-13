@@ -79,7 +79,7 @@ export function AdminDashboard({
         <PremiumCard title={stats.students.toString()} description="Total Students" />
         <PremiumCard title={stats.teachers.toString()} description="Total Teachers" />
         <PremiumCard title={stats.courses.toString()} description="Total Courses" />
-        <PremiumCard title={stats.activeUsers.toString()} description="Active Users" />
+        <PremiumCard title={stats.activeUsers.toString()} description="Active Accounts" />
         <PremiumCard title={(stats.pendingApprovals ?? 0).toString()} description="Pending Approvals" />
       </div>
 
